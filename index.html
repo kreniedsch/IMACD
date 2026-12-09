@@ -3794,13 +3794,44 @@ function moveRoomActs(r){
 }
 /* ===================== LCMT-IMPORT (Aufträge Arbeitsplatzstandortwechsel) ===================== */
 const LCMT_HEAD = ['AuftragsID','DA','Anwendungsfall','Status','Tranche','Dienstleister','ITSM Ticket','Datum','Uhrzeit','Kommentar','LogonID','Host AssedID','Host Name','Host S/N','Host Typ','Dock AssedID','Dock S/N','Dock Typ','Monitor (1) AssedID','Monitor (1) S/N','Monitor (1) Typ','Monitor (2) AssedID','Monitor (2) S/N','Monitor (2) Typ','SollAdresse','SollEtage','SollRaum','IstAdresse','IstEtage','IstRaum'];
-const LCMT_FIELDS = [['da','DA (Dienstabteilung)','z. B. EWZ'],['ticket','ITSM-Ticket','WO…'],['time','Uhrzeit','08:00'],['logon','LogonID (für alle Plätze)','optional'],['adrIst','Ist-Adresse','Herkunft'],['etIst','Ist-Etage (Standard)','optional'],['adrSoll','Soll-Adresse','Ziel (Pflicht)'],['etSoll','Soll-Etage (Standard)','Ziel (Pflicht)'],['raumSoll','Soll-Raum (Standard)','nur falls kein Zielraum erfasst'],['comment','Kommentar','leer = automatisch']];
+const LCMT_FIELDS = [['da','DA (Dienstabteilung)','z. B. EWZ'],['ticket','ITSM-Ticket','WO…'],['time','Uhrzeit','08:00'],['logon','LogonID (Standard für alle)','optional'],['adrIst','Ist-Adresse','Herkunft'],['etIst','Ist-Etage (Standard)','optional'],['adrSoll','Soll-Adresse','Ziel (Pflicht)'],['etSoll','Soll-Etage (Standard)','Ziel (Pflicht)'],['raumSoll','Soll-Raum (Standard)','nur falls kein Zielraum erfasst'],['comment','Kommentar','leer = automatisch']];
+/* Vorschläge fürs LCMT-Fenster: früher benutzte Werte + Adressen aus den Terminen (Format «Ort_Strasse Nr») */
+function lcmtOpts(key){
+  const S = state.settings, set = new Set((S['lcmt_' + key] || []));
+  if(key === 'adr'){
+    (state.tickets || []).forEach(t => { const m = String(t.address || '').match(/^(.+?\d[^,]*),\s*([A-ZÄÖÜ][^,\d]*)$/); if(m) set.add(`${m[2].trim()}_${m[1].trim()}`); });
+    (state.moves || []).forEach(mv => { const L = mv.lcmt || {}; [L.adrIst, L.adrSoll].forEach(v => v && set.add(v)); });
+    (S.recHist && S.recHist.std || []).forEach(v => set.add(v));
+  }
+  if(key === 'et') (S.recHist && S.recHist.etage || []).forEach(v => set.add(v));
+  return [...set].filter(Boolean).sort(roomSort);
+}
+function lcmtRemember(L){
+  const S = state.settings, add = (k, v) => { v = String(v || '').trim(); if(!v) return; const A = S['lcmt_' + k] ||= []; if(!A.includes(v)) A.unshift(v); S['lcmt_' + k] = A.slice(0, 30); };
+  add('adr', L.adrIst); add('adr', L.adrSoll); add('et', L.etIst); add('et', L.etSoll); add('raum', L.raumSoll);
+}
+// Arbeitsplätze: aufgebaute Geräte nach Ziel, sonst nach Herkunft
+function lcmtGroups(m){
+  const A = {}; let skipped = 0;
+  m.items.filter(x => x.code).forEach(x => {
+    if(!['Host', 'Dock', 'Monitor'].includes(x.kind)){ skipped++; return; }
+    const k = x.status === 'auf' ? 'S|' + (x.troom || '') + '|' + (x.ttable || '') : 'I|' + (x.room || '') + '|' + (x.table || '');
+    (A[k] ||= []).push(x);
+  });
+  return { A, skipped };
+}
 function lcmtSheet(){
   const m = moveCur(); if(!m) return; const L = m.lcmt || {};
   showSheet(`<div class="grabber"></div>
     <div class="sh-nav"><button class="txtbtn" data-act="closeSheet">Abbrechen</button><div class="sh-title">LCMT-Import</div><span></span></div>
-    <div class="group form" style="margin-top:8px">${LCMT_FIELDS.map(([f, l, ph]) => `<div class="row"><label class="k" for="lc_${f}">${l}</label><input id="lc_${f}" data-lc="${f}" value="${esc(L[f] || (f === 'time' ? '08:00' : ''))}" placeholder="${ph}" autocomplete="off"${f === 'da' ? ' list="dl_lcda" autocapitalize="characters"' : ''}></div>`).join('')}</div>
+    <div class="group form" style="margin-top:8px">${LCMT_FIELDS.map(([f, l, ph]) => `<div class="row"><label class="k" for="lc_${f}">${l}</label><input id="lc_${f}" data-lc="${f}" value="${esc(L[f] || (f === 'time' ? '08:00' : ''))}" placeholder="${ph}" autocomplete="off"${f === 'da' ? ' list="dl_lcda" autocapitalize="characters"' : f === 'adrIst' || f === 'adrSoll' ? ' list="dl_lcadr"' : f === 'etIst' || f === 'etSoll' ? ' list="dl_lcet"' : f === 'raumSoll' ? ' list="dl_lcraum"' : ''}></div>`).join('')}</div>
+    <datalist id="dl_lcadr">${lcmtOpts('adr').map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+    <datalist id="dl_lcet">${lcmtOpts('et').map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+    <datalist id="dl_lcraum">${lcmtOpts('raum').map(v => `<option value="${esc(v)}">`).join('')}</datalist>
     <datalist id="dl_lcda">${[...new Set([...(state.settings.lcmtDA || []), 'EWZ', 'STAPO', 'STZ'])].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+    ${(() => { const { A } = lcmtGroups(m), ks = Object.keys(A).sort(roomSort); if(!ks.length) return ''; const LG = L.logons || {};
+      return `<div class="glabel">LogonID pro Arbeitsplatz</div><div class="group form">${ks.map(k => { const f = A[k][0], lab = f.status === 'auf' ? `${f.troom || '?'}${f.ttable ? ' · Tisch ' + f.ttable : ''}` : `${f.room || '?'}${f.table ? ' · Tisch ' + f.table : ''}`;
+        return `<div class="row"><label class="k ellip" for="ll_${esc(k)}">${esc(lab)}</label><input id="ll_${esc(k)}" data-ll="${esc(k)}" value="${esc(LG[k] || '')}" placeholder="LogonID" autocomplete="off" autocapitalize="characters"></div>`; }).join('')}</div>`; })()}
     <div class="gfoot">Tranche (WO_DPL_${m.date.slice(2, 4)}.${m.date.slice(5, 7)}), Dienstleister DPL, Status «Geplant» und Datum füllt die App selbst. Eine Zeile pro Arbeitsplatz (Host, Dock, bis 2 Monitore). Bei Aufbau kommt der Soll-Raum aus dem Zielraum.</div>
     <button class="btn-fill" style="width:100%;margin-top:14px;background:var(--green)" data-act="lcmtMake" data-v="mail">${ICON.mail}Excel per Mail</button>
     <button class="btn-tint" style="width:100%;margin-top:10px" data-act="lcmtMake" data-v="save">${ICON.download}Excel sichern</button>`, 'lcmt');
@@ -3809,16 +3840,11 @@ async function lcmtMake(mode){
   const m = moveCur(); if(!m) return;
   m.lcmt = m.lcmt || {}; document.querySelectorAll('[data-lc]').forEach(i => { m.lcmt[i.dataset.lc] = i.value.trim(); });
   if(m.lcmt.da){ m.lcmt.da = m.lcmt.da.toUpperCase(); const H = state.settings.lcmtDA ||= []; if(!H.includes(m.lcmt.da)) H.unshift(m.lcmt.da); state.settings.lcmtDA = H.slice(0, 12); }
-  save();
+  m.lcmt.logons = {}; document.querySelectorAll('[data-ll]').forEach(i => { const v = i.value.trim().toUpperCase(); if(v) m.lcmt.logons[i.dataset.ll] = v; });
+  lcmtRemember(m.lcmt); save();
   const L = m.lcmt;
   try{ await loadScript(XLSX_URL); }catch(e){ toast('Excel-Bibliothek konnte nicht geladen werden (Internet?)'); return; }
-  // Arbeitsplätze: aufgebaute Geräte nach Ziel, sonst nach Herkunft
-  const A = {}; let skipped = 0;
-  m.items.filter(x => x.code).forEach(x => {
-    if(!['Host', 'Dock', 'Monitor'].includes(x.kind)){ skipped++; return; }
-    const k = x.status === 'auf' ? 'S|' + (x.troom || '') + '|' + (x.ttable || '') : 'I|' + (x.room || '') + '|' + (x.table || '');
-    (A[k] ||= []).push(x);
-  });
+  const { A, skipped } = lcmtGroups(m);
   const dd = m.date.slice(8, 10) + '.' + m.date.slice(5, 7) + '.' + m.date.slice(0, 4), tr = `WO_DPL_${m.date.slice(2, 4)}.${m.date.slice(5, 7)}`;
   const rows = [], keys = Object.keys(A).sort(roomSort), miss = [];
   keys.forEach(k => {
@@ -3831,7 +3857,7 @@ async function lcmtMake(mode){
       const r = LCMT_HEAD.map(() => '');
       const set = (h, v) => { r[LCMT_HEAD.indexOf(h)] = v || ''; };
       set('DA', L.da); set('Anwendungsfall', 'ArbeitsplatzStandortwechsel'); set('Status', 'Geplant'); set('Tranche', tr); set('Dienstleister', 'DPL'); set('ITSM Ticket', L.ticket);
-      set('Datum', dd); set('Uhrzeit', L.time || '08:00'); set('LogonID', L.logon);
+      set('Datum', dd); set('Uhrzeit', L.time || '08:00'); set('LogonID', (L.logons && L.logons[k]) || L.logon);
       set('Host AssedID', hosts[i]); set('Dock AssedID', docks[i]); set('Monitor (1) AssedID', mons[2 * i]); set('Monitor (2) AssedID', mons[2 * i + 1]);
       set('SollAdresse', L.adrSoll); set('SollEtage', L.etSoll); set('SollRaum', soll.raum);
       set('IstAdresse', ist.adr); set('IstEtage', ist.etage); set('IstRaum', ist.raum);
