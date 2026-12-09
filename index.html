@@ -3135,6 +3135,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const id = e.target.id;
+  if(e.target.dataset && e.target.dataset.photo){ const fl = [...e.target.files]; e.target.value = ''; if(fl.length) photoScan(e.target.dataset.photo, fl); return; }
   if(id === 'hwlcTpl' && e.target.files[0]){
     const f = e.target.files[0]; e.target.value = '';
     (async () => {
@@ -3467,7 +3468,9 @@ function renderHwlc(){
     <div style="display:flex;gap:10px;margin-top:14px">
       <button class="btn-fill" style="flex:2" data-act="hwlcScan">${ICON.qr}Scannen</button>
       <button class="btn-tint" style="flex:1" data-act="hwlcManual">Eingeben</button>
+      <label class="btn-tint" style="flex:1;position:relative;text-align:center;cursor:pointer">Fotos<input type="file" accept="image/*" multiple class="vh" data-photo="hwlc"></label>
     </div>
+    <div class="gfoot" id="photoMsg"></div>
     <div class="glabel"><span>Tabelle</span><span>${(h.items || []).length} Geräte</span></div>
     ${Object.keys(bySheet).length ? `<div class="chips" style="margin:0 0 8px;overflow-x:auto">${HWLC_SHEETS.filter(s => bySheet[s]).map(s => `<button class="chip${s === sel ? ' on' : ''}" data-act="hwlcSheet" data-v="${esc(s)}">${esc(s)} <span>${bySheet[s].length}</span></button>`).join('')}</div>
       <div class="group tbl">${(bySheet[sel] || []).map((x, i) => `<div class="row"><span class="n">${i + 1}</span><span class="code">${esc(x.code)}</span><span class="badge">${esc(KIND_SHORT[x.kind] || x.kind)}</span><button class="xbtn" data-act="hwlcDel" data-v="${esc(x.code)}" aria-label="Löschen">${ICON.close}</button></div>`).join('')}</div>`
@@ -3761,7 +3764,9 @@ function renderMove(){
     <div style="display:flex;gap:10px;margin-top:14px">
       <button class="btn-fill" style="flex:2" data-act="moveScan">${ICON.qr}Scannen</button>
       <button class="btn-tint" style="flex:1" data-act="moveManual">Eingeben</button>
+      <label class="btn-tint" style="flex:1;position:relative;text-align:center;cursor:pointer">Fotos<input type="file" accept="image/*" multiple class="vh" data-photo="move"></label>
     </div>
+    <div class="gfoot" id="photoMsg"></div>
     ${nAllMoves ? `<button class="btn-tint" style="width:100%;margin-top:10px" data-act="moveFind">${ICON.qr}Gerät suchen – Raum / Tisch anzeigen</button>` : ''}
     ${ab ? `<div class="glabel">Zubehör am Platz</div><div class="pchips">${PERI.map(p => `<button class="chip" data-act="movePeri" data-v="${p}">${p}</button>`).join('')}<button class="chip" data-act="movePeriOwn">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} Andere</button></div>` : ''}
     ${placed}${aufMode && placed && list ? '<div class="glabel"><span>Noch nicht aufgebaut</span></div>' : ''}
@@ -3850,6 +3855,66 @@ function contScan(code){
   if(scan.mode === 'quar') return quarCheck(c);
   if(scan.mode === 'movefind') return moveFind(c);
   return scan.mode === 'hwlc' ? hwlcAdd(c) : moveAdd(c);
+}
+/* ===================== FOTOS MIT QR/BARCODE → TABELLE ===================== */
+async function detectInImage(file){
+  const det = await getDetector();
+  let bmp; try{ bmp = await createImageBitmap(file); }catch(e){ return null; }
+  const tryDetect = async src => { try{ return (await det.detect(src)).map(r => String(r.rawValue || '').trim()).filter(Boolean); }catch(e){ return []; } };
+  let codes = await tryDetect(bmp);
+  if(!codes.length){   // zweiter Versuch: verkleinert bzw. vergrössert, mit mehr Kontrast
+    for(const maxSide of [1600, 3000]){
+      const sc = Math.min(1, maxSide / Math.max(bmp.width, bmp.height)) || 1, c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+      const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.4)'; g.drawImage(bmp, 0, 0, c.width, c.height);
+      codes = await tryDetect(c); if(codes.length) break;
+    }
+  }
+  try{ bmp.close && bmp.close(); }catch(e){}
+  return [...new Set(codes)];
+}
+let photoBusy = false;
+async function photoScan(mode, files){
+  if(photoBusy) return;
+  const m = mode === 'move' ? moveCur() : null;
+  if(mode === 'hwlc' && !hwlcCur()){ toast('Zuerst Kalender importieren oder Tranche anlegen'); return; }
+  if(mode === 'move'){
+    if(!m){ toast('Kein Umzug angelegt'); return; }
+    const c = m.cur || {};
+    if(c.mode === 'rec' ? !recLabel(c) : c.mode === 'auf' ? !c.troom : !c.room){ toast(c.mode === 'rec' ? 'Zuerst Standort, Etage oder Büro wählen' : c.mode === 'auf' ? 'Zuerst Zielraum eintragen' : 'Zuerst Raum eintragen'); return; }
+  }
+  photoBusy = true;
+  const msg = $('#photoMsg'), note = t => { if(msg) msg.textContent = t; };
+  const stat = { ok:0, dup:0, fail:[], none:[], seen:new Set() };
+  const prevMode = scan.mode; scan.mode = mode;
+  try{
+    for(let i = 0; i < files.length; i++){
+      note(`Foto ${i + 1} von ${files.length} wird gelesen …`);
+      const raw = await detectInImage(files[i]);
+      if(raw === null){ stat.none.push(files[i].name || `Foto ${i + 1}`); continue; }
+      // Pro Foto: Asset-Nummern bevorzugen (SN-/IMEI-Codes auf demselben Etikett ignorieren)
+      let codes = raw.filter(c => !isModemCode(c));
+      const assets = codes.filter(c => isAssetCode(c)); if(assets.length) codes = assets;
+      if(!codes.length){ stat.none.push(files[i].name || `Foto ${i + 1}`); continue; }
+      for(const code of codes){
+        const key = normCode(code); if(stat.seen.has(key)) continue; stat.seen.add(key);
+        const r = contScan(code);
+        if(r.ok === true) stat.ok++;
+        else if(r.ok === null && /Schon erfasst|Umgehängt/.test(r.title)) stat.dup++;
+        else stat.fail.push(`${code}: ${r.title}${r.sub && !r.ask ? ' (' + r.sub + ')' : ''}`);
+      }
+    }
+  } finally { scan.mode = prevMode; photoBusy = false; }
+  save(); mode === 'hwlc' ? renderHwlc() : renderMove();
+  const parts = [`${stat.ok} hinzugefügt`]; if(stat.dup) parts.push(`${stat.dup} schon erfasst`);
+  if(stat.none.length) parts.push(`${stat.none.length} Foto${stat.none.length > 1 ? 's' : ''} ohne lesbaren Code`);
+  if(stat.fail.length) parts.push(`${stat.fail.length} nicht übernommen`);
+  toast(parts.join(' · '));
+  if(stat.fail.length || stat.none.length){
+    showSheet(`<div class="grabber"></div><div class="sh-nav"><span></span><div class="sh-title">Fotos: ${esc(parts[0])}</div><button class="txtbtn" data-act="closeSheet">Fertig</button></div>
+      ${stat.fail.length ? `<div class="glabel">Nicht übernommen</div><div class="group">${stat.fail.map(t => `<div class="row"><span class="k">${esc(t)}</span></div>`).join('')}</div>` : ''}
+      ${stat.none.length ? `<div class="glabel">Kein Code erkannt</div><div class="group">${stat.none.map(t => `<div class="row"><span class="k">${esc(t)}</span></div>`).join('')}</div><div class="gfoot">Foto näher, gerade und hell aufnehmen oder den Code von Hand eingeben.</div>` : ''}`, 'photores');
+  }
 }
 /* ===================== QUARANTÄNE (Hosts 48 h) ===================== */
 const QUAR_H = 48;
