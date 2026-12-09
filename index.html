@@ -3799,14 +3799,17 @@ function lcmtSheet(){
   const m = moveCur(); if(!m) return; const L = m.lcmt || {};
   showSheet(`<div class="grabber"></div>
     <div class="sh-nav"><button class="txtbtn" data-act="closeSheet">Abbrechen</button><div class="sh-title">LCMT-Import</div><span></span></div>
-    <div class="group form" style="margin-top:8px">${LCMT_FIELDS.map(([f, l, ph]) => `<div class="row"><label class="k" for="lc_${f}">${l}</label><input id="lc_${f}" data-lc="${f}" value="${esc(L[f] || (f === 'time' ? '08:00' : ''))}" placeholder="${ph}" autocomplete="off"></div>`).join('')}</div>
+    <div class="group form" style="margin-top:8px">${LCMT_FIELDS.map(([f, l, ph]) => `<div class="row"><label class="k" for="lc_${f}">${l}</label><input id="lc_${f}" data-lc="${f}" value="${esc(L[f] || (f === 'time' ? '08:00' : ''))}" placeholder="${ph}" autocomplete="off"${f === 'da' ? ' list="dl_lcda" autocapitalize="characters"' : ''}></div>`).join('')}</div>
+    <datalist id="dl_lcda">${[...new Set([...(state.settings.lcmtDA || []), 'EWZ', 'STAPO', 'STZ'])].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
     <div class="gfoot">Tranche (WO_DPL_${m.date.slice(2, 4)}.${m.date.slice(5, 7)}), Dienstleister DPL, Status «Geplant» und Datum füllt die App selbst. Eine Zeile pro Arbeitsplatz (Host, Dock, bis 2 Monitore). Bei Aufbau kommt der Soll-Raum aus dem Zielraum.</div>
     <button class="btn-fill" style="width:100%;margin-top:14px;background:var(--green)" data-act="lcmtMake" data-v="mail">${ICON.mail}Excel per Mail</button>
     <button class="btn-tint" style="width:100%;margin-top:10px" data-act="lcmtMake" data-v="save">${ICON.download}Excel sichern</button>`, 'lcmt');
 }
 async function lcmtMake(mode){
   const m = moveCur(); if(!m) return;
-  m.lcmt = m.lcmt || {}; document.querySelectorAll('[data-lc]').forEach(i => { m.lcmt[i.dataset.lc] = i.value.trim(); }); save();
+  m.lcmt = m.lcmt || {}; document.querySelectorAll('[data-lc]').forEach(i => { m.lcmt[i.dataset.lc] = i.value.trim(); });
+  if(m.lcmt.da){ m.lcmt.da = m.lcmt.da.toUpperCase(); const H = state.settings.lcmtDA ||= []; if(!H.includes(m.lcmt.da)) H.unshift(m.lcmt.da); state.settings.lcmtDA = H.slice(0, 12); }
+  save();
   const L = m.lcmt;
   try{ await loadScript(XLSX_URL); }catch(e){ toast('Excel-Bibliothek konnte nicht geladen werden (Internet?)'); return; }
   // Arbeitsplätze: aufgebaute Geräte nach Ziel, sonst nach Herkunft
