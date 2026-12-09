@@ -3103,6 +3103,8 @@ document.addEventListener('click', e => {
     }
     case 'moveSetRoom': { const m = moveCur(); if(m){ m.cur.mode = 'ab'; m.cur.room = b.dataset.r === '–' ? '' : b.dataset.r; save(); closeSheet(); renderMove(); } break; }
     case 'moveExcel': moveExcel(b.dataset.v); break;
+    case 'lcmtSheet': lcmtSheet(); break;
+    case 'lcmtMake': lcmtMake(b.dataset.v); break;
     case 'moveDelJob': {
       const m = moveCur(); if(!m) break;
       if(!confirm(`Umzug «${m.name}» mit ${m.items.length} Geräten löschen?`)) break;
@@ -3657,7 +3659,7 @@ function moveAdd(code, kind, label){
     const ex = m.items.find(x => x.code === c);
     if(ex) return { ok:null, title:'Schon erfasst', sub:`${c} · ${ex.room || ''}${ex.table ? ' · Schalter ' + ex.table : ''}` };
     const k = kind || devKind(c) || 'Gerät';
-    m.items.push({ id:uid(), code:c, kind:k, room, table:String(cur.table || '').trim(), note:String(cur.note || '').trim(), lager:'', troom:'', ttable:'', status:'rec', at:new Date().toISOString() });
+    m.items.push({ id:uid(), code:c, kind:k, room, table:String(cur.table || '').trim(), note:String(cur.note || '').trim(), std:String(cur.std || '').trim(), etage:String(cur.etage || '').trim(), raum:String(cur.buero || '').trim() ? ((cur.bart || 'Büro') === 'Büro' ? '' : cur.bart + ' ') + String(cur.buero).trim() : '', lager:'', troom:'', ttable:'', status:'rec', at:new Date().toISOString() });
     ['std','etage','buero'].forEach(f => recHistAdd(f, cur[f]));
     save();
     return { ok:true, title:`${KIND_LABEL[k] || k} ${c}`, sub:room + (cur.table ? ' · Schalter ' + cur.table : '') };
@@ -3668,7 +3670,7 @@ function moveAdd(code, kind, label){
     if(!it && c){
       const o = moveFindOther(c, m);
       if(o){
-        it = { id:uid(), code:c, kind:o.it.kind, room:`${o.m.name} · ${o.it.room || '?'}`, table:o.it.table || '', note:o.it.note || '', lager:'', troom:'', ttable:'', status:'ab', at:o.it.at };
+        it = { id:uid(), code:c, kind:o.it.kind, room:`${o.m.name} · ${o.it.room || '?'}`, std:o.it.std || '', etage:o.it.etage || '', raum:o.it.raum || (o.it.room || ''), table:o.it.table || '', note:o.it.note || '', lager:'', troom:'', ttable:'', status:'ab', at:o.it.at };
         m.items.push(it);
       }
     }
@@ -3771,7 +3773,8 @@ function renderMove(){
     ${ab ? `<div class="glabel">Zubehör am Platz</div><div class="pchips">${PERI.map(p => `<button class="chip" data-act="movePeri" data-v="${p}">${p}</button>`).join('')}<button class="chip" data-act="movePeriOwn">${ICON.plus.replace('<svg', '<svg width="14" height="14"')} Andere</button></div>` : ''}
     ${placed}${aufMode && placed && list ? '<div class="glabel"><span>Noch nicht aufgebaut</span></div>' : ''}
     ${list || (placed ? '' : `<div class="gfoot" style="margin-top:18px">Noch keine Geräte erfasst.</div>`)}
-    ${nAll ? `<button class="btn-fill" style="width:100%;margin-top:18px;background:var(--green)" data-act="moveExcel" data-v="mail">${ICON.mail}Excel per Mail</button>
+    ${nAll ? `<button class="btn-tint" style="width:100%;margin-top:18px" data-act="lcmtSheet">${ICON.download}LCMT-Import (Aufträge erstellen)</button>
+    <button class="btn-fill" style="width:100%;margin-top:10px;background:var(--green)" data-act="moveExcel" data-v="mail">${ICON.mail}Excel per Mail</button>
     <button class="btn-tint" style="width:100%;margin-top:10px" data-act="moveExcel" data-v="save">${ICON.download}Excel sichern</button>
     <div class="gfoot">Excel mit einer Zeile pro Tisch (Raum, Tisch, Monitore, Dock, Zubehör, Lager, Ziel) und einer Liste aller Asset-IDs zum Kopieren in den Auftrag.</div>` : ''}
     ${termine}
@@ -3788,6 +3791,63 @@ function moveRoomActs(r){
       <div class="row tap" data-act="moveSetRoom" data-r="${esc(r)}"><span class="k blue">Hier weiter erfassen</span></div>
     </div>
     ${cur.lager ? '' : '<div class="gfoot">Für «ins Zwischenlager» zuerst im Abbau das Feld «Zwischenlager» ausfüllen.</div>'}`, 'mvroom');
+}
+/* ===================== LCMT-IMPORT (Aufträge Arbeitsplatzstandortwechsel) ===================== */
+const LCMT_HEAD = ['AuftragsID','DA','Anwendungsfall','Status','Tranche','Dienstleister','ITSM Ticket','Datum','Uhrzeit','Kommentar','LogonID','Host AssedID','Host Name','Host S/N','Host Typ','Dock AssedID','Dock S/N','Dock Typ','Monitor (1) AssedID','Monitor (1) S/N','Monitor (1) Typ','Monitor (2) AssedID','Monitor (2) S/N','Monitor (2) Typ','SollAdresse','SollEtage','SollRaum','IstAdresse','IstEtage','IstRaum'];
+const LCMT_FIELDS = [['da','DA (Dienstabteilung)','z. B. EWZ'],['ticket','ITSM-Ticket','WO…'],['time','Uhrzeit','08:00'],['logon','LogonID (für alle Plätze)','optional'],['adrIst','Ist-Adresse','Herkunft'],['etIst','Ist-Etage (Standard)','optional'],['adrSoll','Soll-Adresse','Ziel (Pflicht)'],['etSoll','Soll-Etage (Standard)','Ziel (Pflicht)'],['raumSoll','Soll-Raum (Standard)','nur falls kein Zielraum erfasst'],['comment','Kommentar','leer = automatisch']];
+function lcmtSheet(){
+  const m = moveCur(); if(!m) return; const L = m.lcmt || {};
+  showSheet(`<div class="grabber"></div>
+    <div class="sh-nav"><button class="txtbtn" data-act="closeSheet">Abbrechen</button><div class="sh-title">LCMT-Import</div><span></span></div>
+    <div class="group form" style="margin-top:8px">${LCMT_FIELDS.map(([f, l, ph]) => `<div class="row"><label class="k" for="lc_${f}">${l}</label><input id="lc_${f}" data-lc="${f}" value="${esc(L[f] || (f === 'time' ? '08:00' : ''))}" placeholder="${ph}" autocomplete="off"></div>`).join('')}</div>
+    <div class="gfoot">Tranche (WO_DPL_${m.date.slice(2, 4)}.${m.date.slice(5, 7)}), Dienstleister DPL, Status «Geplant» und Datum füllt die App selbst. Eine Zeile pro Arbeitsplatz (Host, Dock, bis 2 Monitore). Bei Aufbau kommt der Soll-Raum aus dem Zielraum.</div>
+    <button class="btn-fill" style="width:100%;margin-top:14px;background:var(--green)" data-act="lcmtMake" data-v="mail">${ICON.mail}Excel per Mail</button>
+    <button class="btn-tint" style="width:100%;margin-top:10px" data-act="lcmtMake" data-v="save">${ICON.download}Excel sichern</button>`, 'lcmt');
+}
+async function lcmtMake(mode){
+  const m = moveCur(); if(!m) return;
+  m.lcmt = m.lcmt || {}; document.querySelectorAll('[data-lc]').forEach(i => { m.lcmt[i.dataset.lc] = i.value.trim(); }); save();
+  const L = m.lcmt;
+  try{ await loadScript(XLSX_URL); }catch(e){ toast('Excel-Bibliothek konnte nicht geladen werden (Internet?)'); return; }
+  // Arbeitsplätze: aufgebaute Geräte nach Ziel, sonst nach Herkunft
+  const A = {}; let skipped = 0;
+  m.items.filter(x => x.code).forEach(x => {
+    if(!['Host', 'Dock', 'Monitor'].includes(x.kind)){ skipped++; return; }
+    const k = x.status === 'auf' ? 'S|' + (x.troom || '') + '|' + (x.ttable || '') : 'I|' + (x.room || '') + '|' + (x.table || '');
+    (A[k] ||= []).push(x);
+  });
+  const dd = m.date.slice(8, 10) + '.' + m.date.slice(5, 7) + '.' + m.date.slice(0, 4), tr = `WO_DPL_${m.date.slice(2, 4)}.${m.date.slice(5, 7)}`;
+  const rows = [], keys = Object.keys(A).sort(roomSort), miss = [];
+  keys.forEach(k => {
+    const G = A[k], hosts = G.filter(x => x.kind === 'Host').map(x => x.code), docks = G.filter(x => x.kind === 'Dock').map(x => x.code), mons = G.filter(x => x.kind === 'Monitor').map(x => x.code);
+    const f = G[0], n = Math.max(1, hosts.length, docks.length, Math.ceil(mons.length / 2));
+    const soll = f.status === 'auf' ? { raum:f.troom || '' } : { raum:L.raumSoll || '' };
+    const ist = { adr:f.std || L.adrIst || '', etage:f.etage || L.etIst || '', raum:f.raum || f.room || '' };
+    if(!soll.raum) miss.push(f.room || '?');
+    for(let i = 0; i < n; i++){
+      const r = LCMT_HEAD.map(() => '');
+      const set = (h, v) => { r[LCMT_HEAD.indexOf(h)] = v || ''; };
+      set('DA', L.da); set('Anwendungsfall', 'ArbeitsplatzStandortwechsel'); set('Status', 'Geplant'); set('Tranche', tr); set('Dienstleister', 'DPL'); set('ITSM Ticket', L.ticket);
+      set('Datum', dd); set('Uhrzeit', L.time || '08:00'); set('LogonID', L.logon);
+      set('Host AssedID', hosts[i]); set('Dock AssedID', docks[i]); set('Monitor (1) AssedID', mons[2 * i]); set('Monitor (2) AssedID', mons[2 * i + 1]);
+      set('SollAdresse', L.adrSoll); set('SollEtage', L.etSoll); set('SollRaum', soll.raum);
+      set('IstAdresse', ist.adr); set('IstEtage', ist.etage); set('IstRaum', ist.raum);
+      rows.push(r);
+    }
+  });
+  if(!rows.length){ toast('Keine Hosts, Docks oder Monitore erfasst'); return; }
+  const nd = rows.filter(r => r[LCMT_HEAD.indexOf('Dock AssedID')]).length, nm = rows.reduce((a, r) => a + (r[LCMT_HEAD.indexOf('Monitor (1) AssedID')] ? 1 : 0) + (r[LCMT_HEAD.indexOf('Monitor (2) AssedID')] ? 1 : 0), 0);
+  const cm = L.comment || ['Move' + (L.ticket ? ' -- ' + L.ticket : ''), L.adrIst || L.adrSoll ? [L.adrIst, L.adrSoll].filter(Boolean).join(' nach ') : '', `Move: ${rows.length} APs (${nd} DOCKs, ${nm} Monitore)`].filter(Boolean).join(' / ');
+  rows.forEach(r => { r[LCMT_HEAD.indexOf('Kommentar')] = cm; });
+  const ws = XLSX.utils.aoa_to_sheet([LCMT_HEAD, ...rows]); ws['!cols'] = LCMT_HEAD.map(h => ({ wch: /Adresse|Kommentar/.test(h) ? 28 : /AssedID/.test(h) ? 14 : 12 }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'FirstTab');
+  const out = XLSX.write(wb, { bookType:'xlsx', type:'array' });
+  const name = `LCMT_Import_${(m.name || 'Umzug').replace(/[^\wäöüÄÖÜ.-]+/g, '_')}_${m.date}.xlsx`, mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const warn = [!L.adrSoll || !L.etSoll ? 'Soll-Adresse/-Etage fehlt' : '', miss.length ? `Soll-Raum fehlt (${miss.length} Plätze)` : '', skipped ? `${skipped} Geräte ohne Typ übersprungen` : ''].filter(Boolean);
+  if(warn.length) toast('Hinweis: ' + warn.join(' · '));
+  closeSheet();
+  if(mode === 'mail'){ const file = new File([out], name, { type:mime }); if(navigator.canShare && navigator.canShare({ files:[file] })){ try{ await navigator.share({ files:[file], title:name }); return; }catch(e){ if(e.name === 'AbortError') return; } } }
+  await deliver(name, out, mime, mode === 'mail');
 }
 async function moveExcel(mode){
   const m = moveCur(); if(!m || !m.items.length) return;
