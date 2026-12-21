@@ -2486,7 +2486,7 @@ async function openScanner(mode, id){
       try{
         if(v.readyState >= 2){
           const res = await det.detect(v);
-          drawBoxes(v, res);
+          try{ drawBoxes(v, res); }catch(e){}
           const hit = res.find(r => r.rawValue && r.rawValue.trim());
           if(hit && CONT_MODES.has(scan.mode)){
             const code = hit.rawValue.trim(), now = Date.now();
@@ -2501,7 +2501,7 @@ async function openScanner(mode, id){
             if(!(code === scan.last && now - scan.lastAt < 2500)){
               scan.last = code; scan.lastAt = now;
               let frame = null;
-              try{ frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight; frame.getContext('2d').drawImage(v, 0, 0); }catch(e){ frame = null; }
+              try{ frame = document.createElement('canvas'); frame.width = v.videoWidth; frame.height = v.videoHeight; frame.getContext('2d').drawImage(v, 0, 0); if(hit.boundingBox) frame._bb = hit.boundingBox; }catch(e){ frame = null; }
               $('.scan-frame').classList.add('hit'); setTimeout(() => $('.scan-frame').classList.remove('hit'), 350);
               scan.paused = true;
               try{ await handleScanAsync(code, hit.format, frame); }catch(e){ contShow({ ok:false, title:'Fehler', sub:errMsg(e) }); }
