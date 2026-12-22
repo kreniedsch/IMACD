@@ -1345,8 +1345,8 @@ function packSource(t){
 /* Laptop-Austausch: immer nach der SIM-Karte fragen */
 function simAsk(t){
   if((t.kind || '').toLowerCase() !== 'austausch') return false;
-  const old = t.oldDevice || '', mat = t.material || '';
-  return /^zrhl/i.test(old) || NB_RE.test(old) || /zrhl/i.test(t.newDevice || '') || NB_RE.test(mat);
+  const old = t.oldDevice || '';
+  return /^zrhl/i.test(old) || NB_RE.test(old);   // nur wenn das ALTE Gerät ein Laptop ist
 }
 function packList(t){
   const kind = (t.kind || '').toLowerCase();
@@ -1393,7 +1393,7 @@ function packList(t){
   if(hs) add('head', 'Headset' + (hs[1].trim() ? ' ' + hs[1].trim().replace(/\s*-\s*/g,'-') : ''));
   if(/kamera|webcam/i.test(src)) add('cam', 'Kamera / Webcam');
   if(/\bsim(-?karte)?\b/i.test((t.notes || '') + ' ' + src)) add('sim', 'SIM-Karte ins neue Gerät', { warn:true, hint:'laut Ticket' });
-  else if(simAsk(t)) add('sim', 'SIM-Karte prüfen', { warn:true, hint:'Laptop-Austausch: im alten Gerät? ins neue umstecken' });
+  else if(simAsk(t)) add('sim', 'SIM-Karte prüfen', { warn:true, hint:'alter Laptop: SIM-Karte vorhanden?' });
   return items;
 }
 function packText(it){ return it.label + (it.hint ? ` (${it.hint})` : ''); }
@@ -2172,7 +2172,7 @@ function openFinish(id){
       <div class="when">${esc([t.ticket || (t.orderId && 'Auftrag '+t.orderId), t.address].filter(Boolean).join(' · '))}</div></div>
     ${t.oldDevice ? `<div class="gfoot" style="margin:10px 0 0">Altes Gerät laut Ticket: <b>${esc(t.oldDevice)}</b></div>` : ''}
     ${t.newDevice ? `<div class="gfoot" style="margin:10px 0 0">Neues Gerät laut Ticket: <b>${esc(t.newDevice)}</b></div>` : ''}
-    ${simAsk(t) ? `<div class="glabel">SIM-Karte (Laptop-Austausch)</div>
+    ${simAsk(t) ? `<div class="glabel">SIM-Karte im alten Laptop</div>
     <div class="group"><div class="row stack"><div class="k">Steckt im alten Laptop eine SIM-Karte?</div>
       <div class="acts" style="display:flex;gap:8px;margin-top:8px">${[['ja', 'Ja, ins neue umgesteckt', 'green'], ['nein', 'Keine SIM', 'blue'], ['offen', 'Noch offen', 'orange']].map(([v, l, c]) => `<button class="btn-tint" style="flex:1;--c:var(--${c});${t.sim === v ? 'outline:2px solid var(--' + c + ')' : ''}" data-act="simSet" data-id="${t.id}" data-v="${v}">${l}</button>`).join('')}</div>
       ${t.sim === 'offen' || !t.sim ? '<div class="gfoot" style="margin:8px 0 0;color:var(--orange)">Noch nicht beantwortet. Bitte vor dem Abschliessen klären.</div>' : ''}</div></div>` : ''}
