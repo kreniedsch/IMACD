@@ -1342,6 +1342,12 @@ function packSource(t){
   const extra = (t.raw || '').split('\n').filter(l => /auftrag bitte|achtung|^\s*monitor\s*:|headset\s*:|kamera|webcam|tastatur|maus|ladeger|netzteil|^\s*\+/i.test(l) && !/sollen auch|abgebaut werden|funktioniert|defekt|problem|störung/i.test(l));
   return [betreff, t.material, t.title, ...extra].filter(Boolean).join('\n');
 }
+/* Laptop-Austausch: immer nach der SIM-Karte fragen */
+function simAsk(t){
+  if((t.kind || '').toLowerCase() !== 'austausch') return false;
+  const old = t.oldDevice || '', mat = t.material || '';
+  return /^zrhl/i.test(old) || NB_RE.test(old) || /zrhl/i.test(t.newDevice || '') || NB_RE.test(mat);
+}
 function packList(t){
   const kind = (t.kind || '').toLowerCase();
   if(/abholung|abbau|rückbau|rueckbau/.test(kind)) return [];
@@ -1387,6 +1393,7 @@ function packList(t){
   if(hs) add('head', 'Headset' + (hs[1].trim() ? ' ' + hs[1].trim().replace(/\s*-\s*/g,'-') : ''));
   if(/kamera|webcam/i.test(src)) add('cam', 'Kamera / Webcam');
   if(/\bsim(-?karte)?\b/i.test((t.notes || '') + ' ' + src)) add('sim', 'SIM-Karte ins neue Gerät', { warn:true, hint:'laut Ticket' });
+  else if(simAsk(t)) add('sim', 'SIM-Karte prüfen', { warn:true, hint:'Laptop-Austausch: im alten Gerät? ins neue umstecken' });
   return items;
 }
 function packText(it){ return it.label + (it.hint ? ` (${it.hint})` : ''); }
@@ -2165,6 +2172,10 @@ function openFinish(id){
       <div class="when">${esc([t.ticket || (t.orderId && 'Auftrag '+t.orderId), t.address].filter(Boolean).join(' · '))}</div></div>
     ${t.oldDevice ? `<div class="gfoot" style="margin:10px 0 0">Altes Gerät laut Ticket: <b>${esc(t.oldDevice)}</b></div>` : ''}
     ${t.newDevice ? `<div class="gfoot" style="margin:10px 0 0">Neues Gerät laut Ticket: <b>${esc(t.newDevice)}</b></div>` : ''}
+    ${simAsk(t) ? `<div class="glabel">SIM-Karte (Laptop-Austausch)</div>
+    <div class="group"><div class="row stack"><div class="k">Steckt im alten Laptop eine SIM-Karte?</div>
+      <div class="acts" style="display:flex;gap:8px;margin-top:8px">${[['ja', 'Ja, ins neue umgesteckt', 'green'], ['nein', 'Keine SIM', 'blue'], ['offen', 'Noch offen', 'orange']].map(([v, l, c]) => `<button class="btn-tint" style="flex:1;--c:var(--${c});${t.sim === v ? 'outline:2px solid var(--' + c + ')' : ''}" data-act="simSet" data-id="${t.id}" data-v="${v}">${l}</button>`).join('')}</div>
+      ${t.sim === 'offen' || !t.sim ? '<div class="gfoot" style="margin:8px 0 0;color:var(--orange)">Noch nicht beantwortet. Bitte vor dem Abschliessen klären.</div>' : ''}</div></div>` : ''}
     <div class="glabel">Gescannt</div>
     <div class="group">${list || '<div class="row"><span class="k" style="color:var(--label2)">Noch nichts gescannt</span></div>'}</div>
     ${isOld ? `<button class="btn-fill" style="width:100%;margin-top:16px;--blue:var(--orange);background:var(--orange)" data-act="scanOld" data-id="${t.id}">${ICON.qr}${oldCount ? 'Weiteres altes Gerät scannen' : 'QR altes Gerät scannen'}</button>
@@ -2942,7 +2953,10 @@ document.addEventListener('click', e => {
       save(); toast('Als Standard gemerkt'); break;
     }
     case 'scanNew': openScanner('new', id); break;
-    case 'finishDone': toggleDone(id, true); toast('Erledigt'); break;
+    case 'simSet': { const t = state.tickets.find(x => x.id === id); if(t){ t.sim = b.dataset.v; save(); openFinish(id); } break; }
+    case 'finishDone': { const t = state.tickets.find(x => x.id === id);
+      if(t && simAsk(t) && !t.sim && !confirm('SIM-Karte im alten Laptop geprüft?\n\nOK = trotzdem abschliessen, Abbrechen = zurück.')) break;
+      toggleDone(id, true); toast('Erledigt'); break; }
     case 'exRange': exportRange = b.dataset.v; openExport(); break;
     case 'fixStatus': {
       const t = state.tickets.find(x => x.id === id), sc = t && t.scans && t.scans[+b.dataset.i]; if(!sc) break;
