@@ -444,7 +444,6 @@ nav.tabs button.on{color:var(--blue)}
       <div class="lt-r">
         <button class="pillbtn" data-act="goToday" id="todayBtn" hidden>Heute</button>
         <button class="circle" data-act="scanFind" aria-label="Code scannen" data-icon="qr"></button>
-        <button class="circle" data-act="newRamp" aria-label="Rampenabholung" data-icon="box"></button>
         <button class="circle" data-act="newTicket" aria-label="Ticket hinzufügen" data-icon="plus"></button>
       </div>
     </div>
@@ -1352,6 +1351,14 @@ function packSource(t){
 }
 /* Rampenabholung: mehrere Sachen abholen, Ticket oft erst nachträglich */
 const isRamp = t => /rampen\s?abhol/i.test((t.kind || '') + ' ' + (t.title || ''));
+/* Hostnamen und Asset-IDs aus dem Ticket als Abholliste übernehmen (einmalig, danach editierbar) */
+function ensureRamp(t){
+  if(!isRamp(t) || t.pick) return;
+  const txt = [t.title, t.oldDevice, t.newDevice, t.material, t.devices, t.notes, t.raw].filter(Boolean).join('\n');
+  const out = [];
+  (txt.match(/\bzrh[a-z][a-z0-9]{3,5}\b|\b\d{8,12}\b/gi) || []).forEach(x => { x = x.toUpperCase(); if(!out.includes(x)) out.push(x); });
+  t.pick = out.map(x => ({ text:x, done:false }));
+}
 /* Laptop-Austausch: immer nach der SIM-Karte fragen */
 function simAsk(t){
   if((t.kind || '').toLowerCase() !== 'austausch') return false;
@@ -1436,6 +1443,7 @@ function eyebrowDate(d){
 function weekStart(d){ const o = dObj(d); return addDays(d, -((o.getDay()+6)%7)); }
 function fmtDur(min){ return min < 60 ? `${min} Min.` : `${Math.floor(min/60)} Std.${min%60 ? ' '+(min%60)+' Min.' : ''}`; }
 function pills(t){
+  ensureRamp(t);
   return (viewGroup() === 'all' && t.group ? `<span class="pill" style="--c:var(--label)">${esc(t.group)}</span>` : '')
        + `<span class="pill ${t.flex?'teal':'orange'}">${t.flex?'Flex':'Fix'}</span>`
        + (t.kind ? `<span class="pill">${esc(t.kind)}</span>` : '')
@@ -1950,9 +1958,9 @@ function openDetail(id){
     <div class="group">${info.map(r => `<div class="row stack"><div class="k">${r[0]}</div><div class="v">${r[2]?`<a href="${esc(r[2])}">${esc(r[1])}</a>`:esc(r[1]).replace(/\n/g,'<br>')}</div></div>`).join('')}</div>
     ${attachHtml(t)}
     <div class="group" style="margin-top:12px"><div class="row ic tap" data-act="printOne" data-id="${t.id}"><span class="sq" style="--c:var(--${t.printed ? 'green' : 'indigo'})">${t.printed ? ICON.check : ICON.print}</span><span class="k blue">${t.printed ? 'Nochmals drucken' : 'Ticket drucken'}</span><span class="chev">${ICON.chev}</span></div></div>
-    ${isRamp(t) ? `<div class="glabel">Rampenabholung</div><div class="group">${(t.pick || []).map((x, i) => `<div class="row tap" data-act="pickTog" data-id="${t.id}" data-i="${i}"><span class="chk ${x.done ? 'on' : ''}" style="--c:var(--green)">${ICON.check}</span><div class="k"><div class="fx1">${esc(x.text)}</div></div><button class="callbtn" style="--green:var(--red)" data-act="pickDel" data-id="${t.id}" data-i="${i}" aria-label="Löschen">${ICON.trash}</button></div>`).join('') || '<div class="row"><span class="k" style="color:var(--label2)">Noch nichts erfasst</span></div>'}</div>
+    ${(ensureRamp(t), isRamp(t)) ? `<div class="glabel">Rampenabholung · laut Ticket</div><div class="group">${(t.pick || []).map((x, i) => `<div class="row tap" data-act="pickTog" data-id="${t.id}" data-i="${i}"><span class="chk ${x.done ? 'on' : ''}" style="--c:var(--green)">${ICON.check}</span><div class="k"><div class="fx1">${esc(x.text)}</div></div><button class="callbtn" style="--green:var(--red)" data-act="pickDel" data-id="${t.id}" data-i="${i}" aria-label="Löschen">${ICON.trash}</button></div>`).join('') || '<div class="row"><span class="k" style="color:var(--label2)">Noch nichts erfasst</span></div>'}</div>
       <div class="group form"><div class="row"><input id="pickIn" placeholder="Was abholen? (z. B. 3× Laptop, Asset-ID)" autocomplete="off" style="text-align:left"><button class="txtbtn bold" data-act="pickAdd" data-id="${t.id}">Hinzufügen</button></div></div>
-      <div class="gfoot">Scannen kannst du wie gewohnt über «Gerät scannen». Alles Abgeholte hier abhaken.</div>
+      <div class="gfoot">Hostnamen und Asset-IDs aus dem Ticket sind übernommen. Blatt drucken, mitnehmen und hier abhaken. Fehlendes unten ergänzen.</div>
       ${t.ticket ? '' : `<div class="glabel">Ticket nachträglich</div><div class="group form"><div class="row"><input id="tkIn" placeholder="Ticketnummer (z. B. INC000012345)" autocapitalize="characters" autocomplete="off" style="text-align:left"><button class="txtbtn bold" data-act="tkSet" data-id="${t.id}">Speichern</button></div></div><div class="gfoot" style="color:var(--orange)">Noch kein Ticket. Nach dem Erstellen hier die Nummer nachtragen.</div>`}` : ''}
     ${(() => { const p = packList(t);
       const hostSwap = (t.kind || '').toLowerCase() === 'austausch' && (/^zrh[let]/i.test(t.oldDevice || '') || NB_RE.test(t.oldDevice || '') || PC_RE.test(t.oldDevice || ''));
