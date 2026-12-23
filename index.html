@@ -4465,7 +4465,10 @@ maybeIntro();
       setTimeout(() => t.classList.remove('holding', 'ok'), 150);
     }, ms);
   }, true);
-  ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(ev => document.addEventListener(ev, holdEnd, true));
+  ['pointerup', 'pointercancel', 'scroll'].forEach(ev => document.addEventListener(ev, holdEnd, true));
+  let hx = 0, hy = 0;
+  document.addEventListener('pointerdown', e => { hx = e.clientX; hy = e.clientY; }, true);
+  document.addEventListener('pointermove', e => { if(hEl && Math.hypot(e.clientX - hx, e.clientY - hy) > 18) holdEnd(); }, true);
   document.addEventListener('contextmenu', e => { if(holdOf(e)) e.preventDefault(); }, true);
   document.addEventListener('click', e => {
     const el = holdOf(e); if(!el) return;
@@ -4506,6 +4509,7 @@ maybeIntro();
   let origin = null;
   window.showSheet = function(html, mode){
     const w = document.getElementById('sheetWrap'), was = w.classList.contains('open');
+    document.getElementById('sheet').getAnimations().forEach(a => a.cancel());
     _show(html, mode);
     if(was || RM || !tap || Date.now() - tap.t > 1500) return;
     origin = { x:tap.x, y:tap.y }; w.classList.add('origin');
@@ -4520,7 +4524,7 @@ maybeIntro();
     if(w.classList.contains('origin') && w.classList.contains('open') && origin && !RM){
       const r = sh.getBoundingClientRect();
       sh.animate([{ transform:'none', opacity:1 }, { transform:`translate(${origin.x - (r.left + r.width / 2)}px,${origin.y - (r.top + r.height / 2)}px) scale(.15)`, opacity:0 }], { duration:260, easing:'cubic-bezier(.4,0,.8,.4)', fill:'forwards' });
-      setTimeout(() => { w.classList.remove('origin'); }, 420);
+      setTimeout(() => { if(!w.classList.contains('open')){ w.classList.remove('origin'); sh.getAnimations().forEach(a => a.cancel()); } }, 420);
     } else w.classList.remove('origin');
     _close();
   };
