@@ -1443,7 +1443,7 @@ function eyebrowDate(d){
 }
 function weekStart(d){ const o = dObj(d); return addDays(d, -((o.getDay()+6)%7)); }
 function fmtDur(min){ return min < 60 ? `${min} Min.` : `${Math.floor(min/60)} Std.${min%60 ? ' '+(min%60)+' Min.' : ''}`; }
-/* Gestapelte Karten: nach links wischen = vordere nach hinten, nach rechts = hinterste zurück nach vorne */
+/* Gestapelte Karten: nach rechts wischen = vordere nach hinten, nach links = hinterste zurück nach vorne */
 function layoutDeck(animIn){
   const hs = $('#heroes'); if(!hs) return;
   const cards = [...hs.children], n = cards.length, r = ((view.heroIx || 0) % n + n) % n;
@@ -1473,8 +1473,8 @@ function initDeck(){
     c.classList.remove('drag');
     if(moved && Math.abs(dx) > 70){
       hs.dataset.sw = Date.now();
-      if(dx < 0){ c.style.transform = 'translateX(-120%) rotate(-12deg)'; c.style.opacity = 0; setTimeout(() => { view.heroIx = (view.heroIx || 0) + 1; c.classList.add('drag'); layoutDeck(); void c.offsetWidth; c.classList.remove('drag'); }, 200); }
-      else { view.heroIx = (view.heroIx || 0) - 1 + n; layoutDeck(-1); }
+      if(dx > 0){ c.style.transform = 'translateX(120%) rotate(12deg)'; c.style.opacity = 0; setTimeout(() => { view.heroIx = (view.heroIx || 0) + 1; c.classList.add('drag'); layoutDeck(); void c.offsetWidth; c.classList.remove('drag'); }, 200); }
+      else { view.heroIx = (view.heroIx || 0) - 1 + n; layoutDeck(1); }
     } else { if(moved) hs.dataset.sw = Date.now(); layoutDeck(); }
   };
   hs.addEventListener('pointerup', end); hs.addEventListener('pointercancel', end);
