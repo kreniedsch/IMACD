@@ -143,10 +143,11 @@ textarea.notes::placeholder{color:var(--label3)}
 .hacts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .hacts.h3{grid-template-columns:1fr 1fr 1fr}
 .hacts.h3 .btn-tint{padding-left:6px;padding-right:6px}
-.heroes{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -16px;padding:0 16px}
-.heroes::-webkit-scrollbar{display:none}
-.heroes .hero{flex:0 0 100%;scroll-snap-align:center;margin-bottom:0;box-sizing:border-box}
-.hdots{display:flex;justify-content:center;gap:6px;margin:8px 0 12px}
+.heroes{display:grid;position:relative;padding-bottom:36px;touch-action:pan-y}
+.heroes .hero{grid-area:1/1;margin-bottom:0;box-sizing:border-box;transform-origin:50% 100%;transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .28s;touch-action:pan-y;user-select:none;-webkit-user-select:none;will-change:transform}
+.heroes .hero{box-shadow:0 2px 10px rgba(0,0,0,.14),0 0 0 .5px rgba(128,128,128,.25)}
+.heroes .hero.drag{transition:none}
+.hdots{display:flex;justify-content:center;gap:6px;margin:0 0 12px}
 .hdots i{width:7px;height:7px;border-radius:50%;background:var(--orange);opacity:.3;transition:opacity .15s,transform .15s}
 .hdots i.flex{background:var(--teal)}
 .hdots i.on{opacity:1;transform:scale(1.3)}
@@ -1442,6 +1443,43 @@ function eyebrowDate(d){
 }
 function weekStart(d){ const o = dObj(d); return addDays(d, -((o.getDay()+6)%7)); }
 function fmtDur(min){ return min < 60 ? `${min} Min.` : `${Math.floor(min/60)} Std.${min%60 ? ' '+(min%60)+' Min.' : ''}`; }
+/* Gestapelte Karten: nach rechts wischen = vordere nach hinten, nach links = hinterste zurück nach vorne */
+function layoutDeck(animIn){
+  const hs = $('#heroes'); if(!hs) return;
+  const cards = [...hs.children], n = cards.length, r = ((view.heroIx || 0) % n + n) % n;
+  cards.forEach((c, k) => {
+    const pos = (k - r + n) % n;
+    c.style.zIndex = n - pos; c.style.pointerEvents = pos === 0 ? 'auto' : 'none';
+    if(pos === 0 && animIn){ c.classList.add('drag'); c.style.transform = `translateX(${animIn * -115}%)`; void c.offsetWidth; c.classList.remove('drag'); }
+    c.style.transform = pos === 0 ? 'none' : pos < 3 ? `translateY(${pos * 15}px) scale(${1 - pos * .06})` : 'translateY(45px) scale(.82)';
+    c.style.opacity = pos < 3 ? 1 : 0;
+  });
+  document.querySelectorAll('#hdots i').forEach((d, j) => d.classList.toggle('on', j === r));
+}
+function initDeck(){
+  const hs = $('#heroes'); if(!hs) return;
+  layoutDeck();
+  let x0 = null, y0 = 0, dx = 0, card = null, moved = false;
+  hs.addEventListener('pointerdown', e => { card = e.target.closest('.hero'); if(!card || card.style.zIndex != hs.children.length) { card = null; return; } x0 = e.clientX; y0 = e.clientY; dx = 0; moved = false; });
+  hs.addEventListener('pointermove', e => {
+    if(x0 == null || !card) return;
+    dx = e.clientX - x0;
+    if(!moved && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - y0)){ moved = true; card.classList.add('drag'); try{ card.setPointerCapture(e.pointerId); }catch(x){} }
+    if(moved) card.style.transform = `translateX(${dx}px) rotate(${dx / 25}deg)`;
+  });
+  const end = () => {
+    if(x0 == null || !card){ x0 = null; return; }
+    const c = card, n = hs.children.length; card = null; x0 = null;
+    c.classList.remove('drag');
+    if(moved && Math.abs(dx) > 70){
+      hs.dataset.sw = Date.now();
+      if(dx > 0){ c.style.transform = 'translateX(120%) rotate(12deg)'; c.style.opacity = 0; setTimeout(() => { view.heroIx = (view.heroIx || 0) + 1; c.classList.add('drag'); layoutDeck(); void c.offsetWidth; c.classList.remove('drag'); }, 200); }
+      else { view.heroIx = (view.heroIx || 0) - 1 + n; layoutDeck(1); }
+    } else { if(moved) hs.dataset.sw = Date.now(); layoutDeck(); }
+  };
+  hs.addEventListener('pointerup', end); hs.addEventListener('pointercancel', end);
+  hs.addEventListener('click', e => { if(Date.now() - (+hs.dataset.sw || 0) < 400){ e.stopPropagation(); e.preventDefault(); } }, true);
+}
 function pills(t){
   ensureRamp(t);
   return (viewGroup() === 'all' && t.group ? `<span class="pill" style="--c:var(--label)">${esc(t.group)}</span>` : '')
@@ -1690,7 +1728,7 @@ function renderPlanCore(){
     const open = P.total - P.done;
     const ws = warnings(t).filter(x => /^(Kontakt nur|Zeitfenster)/.test(x));
     return `<div class="hero ${t.flex ? 'flex' : ''}" data-act="detail" data-id="${t.id}">
-      <div class="hl">${pos === 0 ? 'Nächstes Ticket' : 'Danach · ' + (pos + 1) + '/' + cnt}${cd?`<span class="cdpill">${cd}</span>`:''}<span class="hcount">${open} offen</span></div>
+      <div class="hl">${pos === 0 ? 'Nächstes Ticket' : 'Ticket ' + (pos + 1) + '/' + cnt}${cd?`<span class="cdpill">${cd}</span>`:''}<span class="hcount">${open} offen</span></div>
       <div class="ht">${st != null ? fromMin(st) : '–'}${t.end && !t.flex ? `<small> – ${esc(t.end)}</small>` : (nx.end != null ? `<small> – ${fromMin(nx.end)}</small>` : '')}</div>
       <div class="hpills">${pills(t)}</div>
       <div class="htitle">${esc(t.title || 'Ticket')}</div>
@@ -1713,9 +1751,9 @@ function renderPlanCore(){
   };
   if(nx){
     if(openItems.length > 1){
-      view.heroIx = Math.min(view.heroIx || 0, openItems.length - 1);
-      h += `<div class="heroes" id="heroes">${openItems.map((i, k) => heroOf(i, k, openItems.length)).join('')}</div>
-        <div class="hdots" id="hdots">${openItems.map((i, k) => `<i class="${k === view.heroIx ? 'on' : ''} ${i.t.flex ? 'flex' : ''}"></i>`).join('')}</div>`;
+      view.heroIx = ((view.heroIx || 0) % openItems.length + openItems.length) % openItems.length;
+      h += `<div class="heroes" id="heroes">${openItems.map((i, k) => heroOf(i, k, openItems.length).replace('<div class="hero', `<div data-k="${k}" class="hero`)).join('')}</div>
+        <div class="hdots" id="hdots">${openItems.map((i, k) => `<i class="${i.t.flex ? 'flex' : ''}"></i>`).join('')}</div>`;
     } else h += heroOf(nx, 0, 1);
   } else {
     h += `<div class="card allok"><span class="sq" style="--c:var(--green)">${ICON.check}</span>Alle Tickets erledigt – Feierabend!</div>`;
@@ -1781,8 +1819,7 @@ function renderPlanCore(){
     ${iconRow('download','green','Inventar-Export (Excel)','openExport')}
   </div>`;
   $('#planBody').innerHTML = h;
-  { const hs = $('#heroes'); if(hs){ hs.scrollLeft = (view.heroIx || 0) * hs.clientWidth;
-      hs.addEventListener('scroll', () => { const k = Math.round(hs.scrollLeft / Math.max(1, hs.clientWidth)); if(k !== view.heroIx){ view.heroIx = k; document.querySelectorAll('#hdots i').forEach((d, j) => d.classList.toggle('on', j === k)); } }, { passive:true }); } }
+  initDeck();
 }
 
 /* ---------- Erfassen ---------- */
