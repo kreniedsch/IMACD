@@ -143,6 +143,13 @@ textarea.notes::placeholder{color:var(--label3)}
 .hacts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
 .hacts.h3{grid-template-columns:1fr 1fr 1fr}
 .hacts.h3 .btn-tint{padding-left:6px;padding-right:6px}
+.heroes{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;margin:0 -16px;padding:0 16px}
+.heroes::-webkit-scrollbar{display:none}
+.heroes .hero{flex:0 0 100%;scroll-snap-align:center;margin-bottom:0;box-sizing:border-box}
+.hdots{display:flex;justify-content:center;gap:6px;margin:8px 0 12px}
+.hdots i{width:7px;height:7px;border-radius:50%;background:var(--orange);opacity:.3;transition:opacity .15s,transform .15s}
+.hdots i.flex{background:var(--teal)}
+.hdots i.on{opacity:1;transform:scale(1.3)}
 .hero.flex::before{background:var(--teal)}
 .hero.flex .hl{color:var(--teal)}
 .hero.flex .cdpill{white-space:nowrap;background:color-mix(in srgb,var(--teal) 15%,transparent)}
@@ -1666,16 +1673,16 @@ function renderPlanCore(){
 
   // Nächstes Ticket (fix oder flex) – gross oben
   const order = [...P.items.filter(i => i.type === 'ticket'), ...P.notime.map(t => ({ t })), ...P.overflow.map(t => ({ t }))];
-  const nx = order.find(i => !i.t.done);
-  if(nx){
+  const openItems = order.filter(i => !i.t.done), nx = openItems[0];
+  const heroOf = (nx, pos, cnt) => {
     const t = nx.t, ix = order.indexOf(nx), after = order.slice(ix + 1).find(i => !i.t.done);
     const st = t.start ? toMin(t.start) : nx.start;
     let cd = '';
     if(isToday && st != null){ const diff = st - nm; cd = diff <= 0 ? (t.flex ? 'jetzt' : 'läuft jetzt') : 'in ' + fmtDur(diff); }
     const open = P.total - P.done;
     const ws = warnings(t).filter(x => /^(Kontakt nur|Zeitfenster)/.test(x));
-    h += `<div class="hero ${t.flex ? 'flex' : ''}" data-act="detail" data-id="${t.id}">
-      <div class="hl">Nächstes Ticket${cd?`<span class="cdpill">${cd}</span>`:''}<span class="hcount">${open} offen</span></div>
+    return `<div class="hero ${t.flex ? 'flex' : ''}" data-act="detail" data-id="${t.id}">
+      <div class="hl">${pos === 0 ? 'Nächstes Ticket' : 'Danach · ' + (pos + 1) + '/' + cnt}${cd?`<span class="cdpill">${cd}</span>`:''}<span class="hcount">${open} offen</span></div>
       <div class="ht">${st != null ? fromMin(st) : '–'}${t.end && !t.flex ? `<small> – ${esc(t.end)}</small>` : (nx.end != null ? `<small> – ${fromMin(nx.end)}</small>` : '')}</div>
       <div class="hpills">${pills(t)}</div>
       <div class="htitle">${esc(t.title || 'Ticket')}</div>
@@ -1695,6 +1702,13 @@ function renderPlanCore(){
       </div>
       ${after ? `<div class="hnext">Danach: <b>${after.start != null ? fromMin(after.start) : (after.t.start || '–')}</b> ${esc(after.t.title || after.t.ticket || 'Ticket')}${after.t.address ? ' · ' + esc(after.t.address) : ''}${(() => { if(siteKey(after.t) === siteKey(t)) return ' · <b>gleicher Standort</b>'; const w = walkMin(t, after.t); return w != null && w <= NEAR_MIN ? ` · <b>${w} Min. zu Fuss</b>` : ''; })()}</div>` : ''}
     </div>`;
+  };
+  if(nx){
+    if(openItems.length > 1){
+      view.heroIx = Math.min(view.heroIx || 0, openItems.length - 1);
+      h += `<div class="heroes" id="heroes">${openItems.map((i, k) => heroOf(i, k, openItems.length)).join('')}</div>
+        <div class="hdots" id="hdots">${openItems.map((i, k) => `<i class="${k === view.heroIx ? 'on' : ''} ${i.t.flex ? 'flex' : ''}"></i>`).join('')}</div>`;
+    } else h += heroOf(nx, 0, 1);
   } else {
     h += `<div class="card allok"><span class="sq" style="--c:var(--green)">${ICON.check}</span>Alle Tickets erledigt – Feierabend!</div>`;
   }
@@ -1759,6 +1773,8 @@ function renderPlanCore(){
     ${iconRow('download','green','Inventar-Export (Excel)','openExport')}
   </div>`;
   $('#planBody').innerHTML = h;
+  { const hs = $('#heroes'); if(hs){ hs.scrollLeft = (view.heroIx || 0) * hs.clientWidth;
+      hs.addEventListener('scroll', () => { const k = Math.round(hs.scrollLeft / Math.max(1, hs.clientWidth)); if(k !== view.heroIx){ view.heroIx = k; document.querySelectorAll('#hdots i').forEach((d, j) => d.classList.toggle('on', j === k)); } }, { passive:true }); } }
 }
 
 /* ---------- Erfassen ---------- */
