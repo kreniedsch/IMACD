@@ -437,6 +437,7 @@ nav.tabs button.on{color:var(--blue)}
       <div class="lt-r">
         <button class="pillbtn" data-act="goToday" id="todayBtn" hidden>Heute</button>
         <button class="circle" data-act="scanFind" aria-label="Code scannen" data-icon="qr"></button>
+        <button class="circle" data-act="newRamp" aria-label="Rampenabholung" data-icon="box"></button>
         <button class="circle" data-act="newTicket" aria-label="Ticket hinzufügen" data-icon="plus"></button>
       </div>
     </div>
@@ -765,7 +766,7 @@ function parseWindow(t, s){
 
 /* Outlook-Termin (Betreff / Beginn / Ende / Kategorien) – Format OIZ-SIBAP */
 const OL_LABEL = /^\W{0,3}(betreff|subject|beginn|start|ende|end|serientyp|organisator|kategorien|categories|ort|location|standort|termin|erforderliche|optionale|teilnehmer|wichtigkeit)\b/i;
-const KIND_RE = /\b(austausch|abbau|abholung|aufbau|(?:rampen)?lieferung|install(?:ation)?|neuinstallation|move|umzug|z(?:ü|ue)geln|add|change|dispose|entsorgung|rollout|ersatz|r(?:ü|ue)ckbau|r(?:ü|ue)cknahme|abholen|ausliefern|staging|stagen)\b/i;
+const KIND_RE = /\b(austausch|abbau|abholung|aufbau|(?:rampen)?lieferung|rampen\s?abholung|install(?:ation)?|neuinstallation|move|umzug|z(?:ü|ue)geln|add|change|dispose|entsorgung|rollout|ersatz|r(?:ü|ue)ckbau|r(?:ü|ue)cknahme|abholen|ausliefern|staging|stagen)\b/i;
 function outlookEnhance(t, lines, text){
   // Geräte (Computernamen der Stadt Zürich)
   const dev = [...new Set([...text.matchAll(/\bzrh[lehtw1I][a-z0-9]{3,5}\b/gi)].map(m => m[0].toUpperCase().replace(/^ZRH[1I]/,'ZRHL')))];
@@ -1342,6 +1343,8 @@ function packSource(t){
   const extra = (t.raw || '').split('\n').filter(l => /auftrag bitte|achtung|^\s*monitor\s*:|headset\s*:|kamera|webcam|tastatur|maus|ladeger|netzteil|^\s*\+/i.test(l) && !/sollen auch|abgebaut werden|funktioniert|defekt|problem|störung/i.test(l));
   return [betreff, t.material, t.title, ...extra].filter(Boolean).join('\n');
 }
+/* Rampenabholung: mehrere Sachen abholen, Ticket oft erst nachträglich */
+const isRamp = t => /rampen\s?abhol/i.test((t.kind || '') + ' ' + (t.title || ''));
 /* Laptop-Austausch: immer nach der SIM-Karte fragen */
 function simAsk(t){
   if((t.kind || '').toLowerCase() !== 'austausch') return false;
@@ -1429,6 +1432,8 @@ function pills(t){
   return (viewGroup() === 'all' && t.group ? `<span class="pill" style="--c:var(--label)">${esc(t.group)}</span>` : '')
        + `<span class="pill ${t.flex?'teal':'orange'}">${t.flex?'Flex':'Fix'}</span>`
        + (t.kind ? `<span class="pill">${esc(t.kind)}</span>` : '')
+       + (isRamp(t) && !t.ticket ? `<span class="pill orange">Ticket fehlt</span>` : '')
+       + (isRamp(t) && (t.pick || []).length ? `<span class="pill ${(t.pick || []).every(x => x.done) ? 'green' : 'blue'}">${(t.pick || []).filter(x => x.done).length}/${(t.pick || []).length} abgeholt</span>` : '')
        + (t.shelf ? `<span class="pill blue">Regal ${esc(t.shelf)}</span>` : '')
        + (t.free ? `<span class="pill green">Kostenlos</span>` : '')
        + (t.vip ? `<span class="pill" style="--c:var(--red)">VIP</span>` : '')
@@ -1929,6 +1934,10 @@ function openDetail(id){
     <div class="group">${info.map(r => `<div class="row stack"><div class="k">${r[0]}</div><div class="v">${r[2]?`<a href="${esc(r[2])}">${esc(r[1])}</a>`:esc(r[1]).replace(/\n/g,'<br>')}</div></div>`).join('')}</div>
     ${attachHtml(t)}
     <div class="group" style="margin-top:12px"><div class="row ic tap" data-act="printOne" data-id="${t.id}"><span class="sq" style="--c:var(--${t.printed ? 'green' : 'indigo'})">${t.printed ? ICON.check : ICON.print}</span><span class="k blue">${t.printed ? 'Nochmals drucken' : 'Ticket drucken'}</span><span class="chev">${ICON.chev}</span></div></div>
+    ${isRamp(t) ? `<div class="glabel">Rampenabholung</div><div class="group">${(t.pick || []).map((x, i) => `<div class="row tap" data-act="pickTog" data-id="${t.id}" data-i="${i}"><span class="chk ${x.done ? 'on' : ''}" style="--c:var(--green)">${ICON.check}</span><div class="k"><div class="fx1">${esc(x.text)}</div></div><button class="callbtn" style="--green:var(--red)" data-act="pickDel" data-id="${t.id}" data-i="${i}" aria-label="Löschen">${ICON.trash}</button></div>`).join('') || '<div class="row"><span class="k" style="color:var(--label2)">Noch nichts erfasst</span></div>'}</div>
+      <div class="group form"><div class="row"><input id="pickIn" placeholder="Was abholen? (z. B. 3× Laptop, Asset-ID)" autocomplete="off" style="text-align:left"><button class="txtbtn bold" data-act="pickAdd" data-id="${t.id}">Hinzufügen</button></div></div>
+      <div class="gfoot">Scannen kannst du wie gewohnt über «Gerät scannen». Alles Abgeholte hier abhaken.</div>
+      ${t.ticket ? '' : `<div class="glabel">Ticket nachträglich</div><div class="group form"><div class="row"><input id="tkIn" placeholder="Ticketnummer (z. B. INC000012345)" autocapitalize="characters" autocomplete="off" style="text-align:left"><button class="txtbtn bold" data-act="tkSet" data-id="${t.id}">Speichern</button></div></div><div class="gfoot" style="color:var(--orange)">Noch kein Ticket. Nach dem Erstellen hier die Nummer nachtragen.</div>`}` : ''}
     ${(() => { const p = packList(t);
       const hostSwap = (t.kind || '').toLowerCase() === 'austausch' && (/^zrh[let]/i.test(t.oldDevice || '') || NB_RE.test(t.oldDevice || '') || PC_RE.test(t.oldDevice || ''));
       const oldB0 = brandOf((t.oldDevice || '').replace(/\(durch.*$/i,''));
@@ -2953,6 +2962,11 @@ document.addEventListener('click', e => {
       save(); toast('Als Standard gemerkt'); break;
     }
     case 'scanNew': openScanner('new', id); break;
+    case 'pickAdd': { const t = state.tickets.find(x => x.id === id), v = ($('#pickIn') || {}).value; if(!t || !String(v || '').trim()) break; (t.pick ||= []).push({ text:String(v).trim(), done:false }); save(); renderPlan(); openDetail(id); break; }
+    case 'pickTog': { const t = state.tickets.find(x => x.id === id), x = t && (t.pick || [])[+b.dataset.i]; if(!x) break; x.done = !x.done; save(); renderPlan(); openDetail(id); break; }
+    case 'pickDel': { const t = state.tickets.find(x => x.id === id); if(!t || !t.pick) break; t.pick.splice(+b.dataset.i, 1); save(); renderPlan(); openDetail(id); break; }
+    case 'tkSet': { const t = state.tickets.find(x => x.id === id), v = (($('#tkIn') || {}).value || '').trim().toUpperCase(); if(!t) break; if(!v){ toast('Bitte Ticketnummer eintragen'); break; } t.ticket = v; save(); renderPlan(); openDetail(id); toast('Ticketnummer gespeichert'); break; }
+    case 'newRamp': openEdit({ id:uid(), ticket:'', kind:'Rampenabholung', title:'Rampenabholung', date:view.date, start:'', end:'', flex:false, dur:null, address:'', room:'', contact:'', phone:'', email:'', notes:'', devices:'', shelf:'', orderId:'', newDevice:'', oldDevice:'', material:'', free:false, raw:'', done:false, pick:[] }, 'new'); break;
     case 'simSet': { const t = state.tickets.find(x => x.id === id); if(t){ t.sim = b.dataset.v; save(); openFinish(id); } break; }
     case 'finishDone': { const t = state.tickets.find(x => x.id === id);
       if(t && simAsk(t) && !t.sim && !confirm('SIM-Karte im alten Laptop geprüft?\n\nOK = trotzdem abschliessen, Abbrechen = zurück.')) break;
